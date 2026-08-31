@@ -138,41 +138,10 @@ error_trap()
 }
 trap 'error_trap $LINENO' ERR
 
-# Install a single given package
-install_package()
-{
-    local pkg="$1"
-    local output
-    echo "Installing package $pkg ..."
-    if output=$(sudo yum install -y "$pkg" 2>&1) || output=$(sudo dnf install -y "$pkg" 2>&1); then
-        return 0
-    else
-        echo "Failed to install package $pkg:"
-        echo "$output"
-        return 1
-    fi
-}
-
-# Install all dependencies for this test
-install_test_dependencies()
-{
-    local deps_file="${SOURCE_DIR}/dependencies.txt"
-    if [ -f "$deps_file" ]; then
-        while IFS= read -r pkg || [ -n "$pkg" ]; do
-            [[ -z "$pkg" || "$pkg" =~ ^[[:space:]]*# ]] && continue
-            pkg=$(echo "$pkg" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            [ -n "$pkg" ] && { install_package "$pkg" || return 1; }
-        done <"$deps_file"
-    else
-        # No dependencies.txt: fall back to the historical minimal build set so
-        # out-of-tree tests that relied on the old behaviour keep working.
-        echo "WARNING: dependencies.txt not found; installing default gcc make tar" >&2
-        for pkg in gcc make tar; do
-            install_package "$pkg" || return 1
-        done
-    fi
-}
-
+# Package-installation helpers (wait_for_package_lock, install_packages,
+# install_package, install_test_dependencies) live in the shared
+# package_helpers.sh so non-kernel tests can reuse them without kernel logic.
+source "${SOURCE_DIR}/package_helpers.sh"
 # List available kernels from S3, dump boot info, install a kernel RPM and make
 # it the default boot target.
 dump_boot_info()
