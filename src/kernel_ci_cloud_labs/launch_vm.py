@@ -21,6 +21,32 @@ from botocore.config import Config
 from kernel_ci_cloud_labs.core.log_scrub import scrub_text
 
 
+# Processor features per (region, instance type), filled on first use. VMs are
+# launched from several threads of one process, and an instance type's
+# features do not change while it runs, so each pair is looked up only once.
+_INSTANCE_TYPE_FEATURES = {}
+_INSTANCE_TYPE_FEATURES_LOCK = threading.Lock()
+
+
+def get_instance_type_features(ec2, region, instance_type):
+    """Return the ProcessorInfo.SupportedFeatures of an instance type.
+
+    The first call per (region, instance_type) asks EC2 via
+    DescribeInstanceTypes; later calls in the same process reuse the result.
+    The lock is held during the call so concurrent launches send a single
+    request. Errors propagate and are not cached, so a later call retries.
+    """
+    key = (region, instance_type)
+    with _INSTANCE_TYPE_FEATURES_LOCK:
+        if key not in _INSTANCE_TYPE_FEATURES:
+            response = ec2.describe_instance_types(InstanceTypes=[instance_type])
+            features = set()
+            for info in response.get("InstanceTypes", []):
+                features.update(info.get("ProcessorInfo", {}).get("SupportedFeatures", []))
+            _INSTANCE_TYPE_FEATURES[key] = frozenset(features)
+        return _INSTANCE_TYPE_FEATURES[key]
+
+
 # Enable verbose diagnostics by setting KCI_DEBUG=1 (or true/yes/on) on the
 # ECS task. log_debug() lines land in the container log group alongside
 # INFO/ERROR. Defaults to off so production logs stay quiet.
@@ -175,6 +201,25 @@ class VMLauncher:
             log_error(f"Failed to resolve SSM parameter {parameter_name}: {e}")
             raise
 
+    def _supports_nested_virtualization(self):
+        """Ask EC2 whether the instance type supports nested virtualization.
+
+        DescribeInstanceTypes lists "nested-virtualization" in
+        ProcessorInfo.SupportedFeatures for every type that supports it, so
+        new families are picked up without a code change. The lookup runs
+        once per process via get_instance_type_features(). When it fails
+        (e.g. the role lacks ec2:DescribeInstanceTypes), the VM is launched
+        without nested virtualization.
+
+        See: https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html
+        """
+        try:
+            features = get_instance_type_features(self.ec2, self.region, self.instance_type)
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            log_info(f"WARNING: cannot check nested virtualization support for {self.instance_type}: {e}")
+            return False
+        return "nested-virtualization" in features
+
     def prepare_test_artifacts(self):
         """Verify test payload zip exists in S3."""
         log_info(f"\n=== Verifying test artifacts for {self.test} ===")
@@ -253,6 +298,12 @@ echo "✓ SSM agent is ready"
         }
 
         params["IamInstanceProfile"] = {"Name": self.role_name}
+
+        # Enable nested virtualization where the instance type supports it, so
+        # tests can run KVM/Hyper-V guests inside the EC2 instance.
+        if self._supports_nested_virtualization():
+            params["CpuOptions"] = {"NestedVirtualization": "enabled"}
+            log_info(f"Nested virtualization enabled for {self.instance_type}")
 
         log_not("Calling run_instances...")
         response = self.ec2.run_instances(**params)
