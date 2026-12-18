@@ -41,8 +41,9 @@ setup(
         "dev": [
             "pytest>=6.0",
             "black>=21.0",
-            "pylint>=2.0",
-            "flake8>=5.0",
+            "pylint==4.2.0",
+            "astroid==4.4.1",
+            "flake8==7.5.0",
             "isort>=5.0",
             "pre-commit>=2.0",
             "pytest-cov>=2.0",
