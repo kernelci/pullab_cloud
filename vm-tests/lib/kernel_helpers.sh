@@ -13,9 +13,13 @@
 # Fix once, benefit everywhere: the underscore/dash RPM-version handling and the
 # FIPS-disable-before-reboot logic live here, so all kernel tests share them.
 
+# The error trap and the shared-area S3 access come from common_helpers.sh.
+source "${SOURCE_DIR}/common_helpers.sh"
+require_pipeline_env || exit 1
+
 # ---------------------------------------------------------------------------
 # Results bucket and kernel paths from the pipeline environment.
-RESULTS_BUCKET="${S3_BUCKET:-}"
+RESULTS_BUCKET="${S3_BUCKET}"
 ARCH=$(uname -m)
 KERNEL_RPM_DIR="/tmp/kernel-rpms"
 KERNEL_FILE="${SOURCE_DIR}/kernel_version_before.txt"
@@ -24,12 +28,6 @@ KERNEL_FILE="${SOURCE_DIR}/kernel_version_before.txt"
 # the per-arch binary dir (default); source-RPM tests (simple-source-reboot)
 # override this to "src" before calling list_kernels_from_s3/download_kernel_rpm.
 KERNEL_RPM_SUBPATH="${KERNEL_RPM_SUBPATH:-binary/${ARCH}}"
-
-# Validate required environment variables
-if [ -z "$RESULTS_BUCKET" ] || [ -z "$RUN_PREFIX" ] || [ -z "$TEST_NAME" ]; then
-    echo "ERROR: Missing required environment variables (S3_BUCKET, RUN_PREFIX, TEST_NAME)" >&2
-    exit 1
-fi
 
 get_running_kernel()
 {
@@ -96,47 +94,25 @@ assert_kernel_changed()
     echo "  after:  $after"
 }
 
-# List available kernel RPMs from the shared S3 area.
+# List the kernel RPMs in the shared area. The optional argument selects the
+# subpath below kernel-rpms/ (default KERNEL_RPM_SUBPATH).
 list_kernels_from_s3()
 {
-    S3_PATH="s3://${RESULTS_BUCKET}/${RUN_PREFIX}/shared/kernel-rpms/${KERNEL_RPM_SUBPATH}/"
-    aws s3 ls "${S3_PATH}" | grep "\.rpm$" | awk '{print $4}'
+    local subpath="${1:-$KERNEL_RPM_SUBPATH}"
+    list_shared_files "kernel-rpms/${subpath}" .rpm
 }
 
-# Download a specific kernel RPM from S3.
+# Download a kernel RPM from the shared area into KERNEL_RPM_DIR and print its
+# local path. The optional second argument selects the subpath as above.
 download_kernel_rpm()
 {
     if [ -z "${1:-}" ]; then
         echo "ERROR: download_kernel_rpm requires kernel_name parameter" >&2
         return 1
     fi
-    local kernel_name="$1"
-    S3_PATH="s3://${RESULTS_BUCKET}/${RUN_PREFIX}/shared/kernel-rpms/${KERNEL_RPM_SUBPATH}/"
-    mkdir -p "$KERNEL_RPM_DIR"
-    local local_path="${KERNEL_RPM_DIR}/${kernel_name}"
-    if [ -f "$local_path" ]; then
-        echo "$local_path"
-        return 0
-    fi
-    if aws s3 cp "${S3_PATH}${kernel_name}" "$local_path" --no-progress >&2; then
-        echo "$local_path"
-        return 0
-    else
-        echo "ERROR: Failed to download kernel" >&2
-        return 1
-    fi
+    local subpath="${2:-$KERNEL_RPM_SUBPATH}"
+    download_shared_file "kernel-rpms/${subpath}" "$1" "$KERNEL_RPM_DIR"
 }
-
-# Error trap handler to show line where error occurred
-error_trap()
-{
-    local exit_code=$?
-    local line_number=$1
-    echo "$(date): ERROR: Script failed at line $line_number with exit code $exit_code"
-    echo "$(date): ERROR: Command that failed: $(sed -n "${line_number}p" "$0")"
-    exit $exit_code
-}
-trap 'error_trap $LINENO' ERR
 
 # Package-installation helpers (wait_for_package_lock, install_packages,
 # install_package, install_test_dependencies) live in the shared

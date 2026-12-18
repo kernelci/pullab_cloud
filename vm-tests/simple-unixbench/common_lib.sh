@@ -8,16 +8,8 @@ UNIXBENCH_VERSION=byte-unixbench-6.0.0
 UNIXBENCH_TAR_FILE="$UNIXBENCH_VERSION.tar.gz"
 KERNEL_BENCH_DIR="kernel-bench"
 
-# Error trap handler to show line where error occurred
-error_trap()
-{
-    local exit_code=$?
-    local line_number=$1
-    echo "$(date): ERROR: Script failed at line $line_number with exit code $exit_code"
-    echo "$(date): ERROR: Command that failed: $(sed -n "${line_number}p" "$0")"
-    exit $exit_code
-}
-trap 'error_trap $LINENO' ERR
+# The error trap comes from the shared common_helpers.sh.
+source "${SOURCE_DIR}/common_helpers.sh"
 
 #Return current kernel
 get_running_kernel()
