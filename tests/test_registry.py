@@ -47,7 +47,7 @@ class TestRegistry:
         """Test registering and retrieving a storage backend"""
 
         @register_storage("test_storage")
-        class TestStorage(BaseStorage):
+        class TestStorage(BaseStorage):  # pylint: disable=abstract-method
             """Test storage for registry testing"""
 
             def save_results(self, data):
@@ -60,7 +60,7 @@ class TestRegistry:
         """Test registering and retrieving an auth provider"""
 
         @register_auth("test_auth")
-        class TestAuth(BaseAuth):
+        class TestAuth(BaseAuth):  # pylint: disable=abstract-method
             """Test auth for registry testing"""
 
             def authenticate(self):
