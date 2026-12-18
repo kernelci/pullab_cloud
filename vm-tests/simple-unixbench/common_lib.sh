@@ -8,16 +8,8 @@ UNIXBENCH_VERSION=byte-unixbench-6.0.0
 UNIXBENCH_TAR_FILE="$UNIXBENCH_VERSION.tar.gz"
 KERNEL_BENCH_DIR="kernel-bench"
 
-# Error trap handler to show line where error occurred
-error_trap()
-{
-    local exit_code=$?
-    local line_number=$1
-    echo "$(date): ERROR: Script failed at line $line_number with exit code $exit_code"
-    echo "$(date): ERROR: Command that failed: $(sed -n "${line_number}p" "$0")"
-    exit $exit_code
-}
-trap 'error_trap $LINENO' ERR
+# The error trap comes from the shared common_helpers.sh.
+source "${SOURCE_DIR}/common_helpers.sh"
 
 #Return current kernel
 get_running_kernel()
@@ -25,44 +17,11 @@ get_running_kernel()
     uname -r
 }
 
-# Install a single given package
-install_package()
-{
-    local pkg="$1"
-    local output
-    echo "Installing package $pkg ..."
-    if output=$(sudo yum install -y "$pkg" 2>&1) || output=$(sudo dnf install -y "$pkg" 2>&1); then
-        return 0
-    else
-        echo "Failed to install package $pkg:"
-        echo "$output"
-        return 1
-    fi
-}
-
-# Install all dependencies for this test
-install_test_dependencies()
-{
-    local deps_file="${SOURCE_DIR}/dependencies.txt"
-
-    if [ -f "$deps_file" ]; then
-        while IFS= read -r pkg || [ -n "$pkg" ]; do
-            # Skip empty lines and comments
-            [[ -z "$pkg" || "$pkg" =~ ^[[:space:]]*# ]] && continue
-
-            # Remove leading/trailing whitespace
-            pkg=$(echo "$pkg" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-
-            # Install package if not empty
-            if [ -n "$pkg" ]; then
-                install_package "$pkg" || return 1
-            fi
-        done <"$deps_file"
-    else
-        # Fallback to hardcoded dependencies
-        install_package gcc make tar || return 1
-    fi
-}
+# Package-installation helpers (install_test_dependencies / install_packages
+# with boot-time dnf-lock handling and single-transaction install) are shared
+# via package_helpers.sh so this test uses the same lock-safe logic as the
+# kernel tests. SOURCE_DIR is set by the run script before sourcing this lib.
+source "${SOURCE_DIR}/package_helpers.sh"
 
 # Extract unixbench
 prepare_unixbench()
